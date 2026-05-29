@@ -333,17 +333,13 @@ object AstrologyService {
     }
 
     private fun parseKundliJson(rawText: String): KundliData? {
-        // Strip markdown backticks if returned
-        var cleanText = rawText.trim()
-        if (cleanText.startsWith("```json")) {
-            cleanText = cleanText.substring(7)
-        } else if (cleanText.startsWith("```")) {
-            cleanText = cleanText.substring(3)
+        val firstBrace = rawText.indexOf('{')
+        val lastBrace = rawText.lastIndexOf('}')
+        if (firstBrace == -1 || lastBrace == -1 || lastBrace < firstBrace) {
+            val sample = if (rawText.length > 150) rawText.take(150) + "..." else rawText
+            throw Exception("Vedic calculation engine returned unrecognized conversational text instead of structured data. Output stream began with: '$sample'")
         }
-        if (cleanText.endsWith("```")) {
-            cleanText = cleanText.substring(0, cleanText.length - 3)
-        }
-        cleanText = cleanText.trim()
+        val cleanText = rawText.substring(firstBrace, lastBrace + 1).trim()
 
         try {
             val root = JSONObject(cleanText)
@@ -359,15 +355,17 @@ object AstrologyService {
             val planetsArray = root.optJSONArray("planets")
             if (planetsArray != null) {
                 for (i in 0 until planetsArray.length()) {
-                    val p = planetsArray.getJSONObject(i)
-                    planetsList.add(
-                        PlanetPosition(
-                            name = p.optString("name", "Unknown"),
-                            sign = p.optString("sign", "Aries"),
-                            degree = p.optDouble("degree", 0.0),
-                            house = p.optInt("house", 1)
+                    val p = planetsArray.optJSONObject(i)
+                    if (p != null) {
+                        planetsList.add(
+                            PlanetPosition(
+                                name = p.optString("name", "Unknown"),
+                                sign = p.optString("sign", "Aries"),
+                                degree = p.optDouble("degree", 0.0),
+                                house = p.optInt("house", 1)
+                            )
                         )
-                    )
+                    }
                 }
             }
 
@@ -404,7 +402,7 @@ object AstrologyService {
                                 val arr = hPlacements.optJSONArray(h.toString())
                                 if (arr != null) {
                                     for (j in 0 until arr.length()) {
-                                        list.add(arr.getString(j))
+                                        list.add(arr.optString(j, ""))
                                     }
                                 }
                                 housePlacementsMap[h] = list
@@ -426,14 +424,16 @@ object AstrologyService {
             val yogasArr = root.optJSONArray("rajYogas")
             if (yogasArr != null) {
                 for (i in 0 until yogasArr.length()) {
-                    val y = yogasArr.getJSONObject(i)
-                    yogas.add(
-                        RajYogaInfo(
-                            name = y.optString("name", ""),
-                            description = y.optString("description", ""),
-                            isApplicable = y.optBoolean("isApplicable", true)
+                    val y = yogasArr.optJSONObject(i)
+                    if (y != null) {
+                        yogas.add(
+                            RajYogaInfo(
+                                name = y.optString("name", ""),
+                                description = y.optString("description", ""),
+                                isApplicable = y.optBoolean("isApplicable", true)
+                            )
                         )
-                    )
+                    }
                 }
             }
 
@@ -455,14 +455,16 @@ object AstrologyService {
             val upcomingArr = dashaJson?.optJSONArray("upcomingDashas")
             if (upcomingArr != null) {
                 for (i in 0 until upcomingArr.length()) {
-                    val ud = upcomingArr.getJSONObject(i)
-                    upcomingDashas.add(
-                        MahaDasha(
-                            planet = ud.optString("planet", ""),
-                            startDate = ud.optString("startDate", ""),
-                            endDate = ud.optString("endDate", "")
+                    val ud = upcomingArr.optJSONObject(i)
+                    if (ud != null) {
+                        upcomingDashas.add(
+                            MahaDasha(
+                                planet = ud.optString("planet", ""),
+                                startDate = ud.optString("startDate", ""),
+                                endDate = ud.optString("endDate", "")
+                            )
                         )
-                    )
+                    }
                 }
             }
 
@@ -479,7 +481,7 @@ object AstrologyService {
                 val keys = dirJson.keys()
                 while (keys.hasNext()) {
                     val k = keys.next()
-                    dirMap[k] = dirJson.getString(k)
+                    dirMap[k] = dirJson.optString(k, "")
                 }
             }
 
@@ -490,7 +492,7 @@ object AstrologyService {
                 val keys = predJson.keys()
                 while (keys.hasNext()) {
                     val k = keys.next()
-                    predMap[k] = predJson.getString(k)
+                    predMap[k] = predJson.optString(k, "")
                 }
             }
 
@@ -516,7 +518,8 @@ object AstrologyService {
             )
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing API JSON string direct", e)
-            return null
+            val sample = if (cleanText.length > 250) cleanText.take(250) + "..." else cleanText
+            throw Exception("Failed to digest numerical positions computed by astronomical engine: ${e.message}. JSON content starts with: '$sample'")
         }
     }
 }

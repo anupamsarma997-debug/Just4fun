@@ -79,11 +79,13 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            isTtsReady = true
-            setTtsLanguageForCurrentAppLanguage()
-        } else {
-            Log.e(TAG, "Initialization of TTS failed with status $status")
+        viewModelScope.launch {
+            if (status == TextToSpeech.SUCCESS) {
+                isTtsReady = true
+                setTtsLanguageForCurrentAppLanguage()
+            } else {
+                Log.e(TAG, "Initialization of TTS failed with status $status")
+            }
         }
     }
 
@@ -116,12 +118,20 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
             stopSpeaking() // stop previous playing track
             currentlyPlayingText = text
             setTtsLanguageForCurrentAppLanguage()
-            tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "VedicKundliSpeechId")
+            try {
+                tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "VedicKundliSpeechId")
+            } catch (e: Exception) {
+                Log.e(TAG, "TTS speak failed", e)
+            }
         }
     }
 
     fun stopSpeaking() {
-        tts?.stop()
+        try {
+            tts?.stop()
+        } catch (e: Exception) {
+            Log.e(TAG, "TTS stop failed", e)
+        }
         currentlyPlayingText = null
     }
 
