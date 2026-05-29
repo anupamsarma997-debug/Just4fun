@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.KundliData
 import com.example.viewmodel.AstrologyViewModel
+import com.example.util.Translations
+import com.example.viewmodel.AppLanguage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,6 +44,7 @@ fun MainScreen(viewModel: AstrologyViewModel) {
     val isSendingChat by viewModel.isSendingChat.collectAsStateWithLifecycle()
     val chatHistory by viewModel.chatHistory.collectAsStateWithLifecycle()
     val errorMsg by viewModel.errorMessage.collectAsStateWithLifecycle()
+    val currentLanguage by viewModel.currentLanguage.collectAsStateWithLifecycle()
     
     Scaffold(
         bottomBar = {
@@ -53,7 +56,7 @@ fun MainScreen(viewModel: AstrologyViewModel) {
                     selected = activeTab == 0,
                     onClick = { activeTab = 0 },
                     icon = { Icon(Icons.Default.AccountBox, contentDescription = "Profile") },
-                    label = { Text("Profile", fontSize = 11.sp) },
+                    label = { Text(Translations.string("profile_tab", currentLanguage), fontSize = 11.sp) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Color(0xFFFF9933),
                         selectedTextColor = Color(0xFFFF9933),
@@ -66,7 +69,7 @@ fun MainScreen(viewModel: AstrologyViewModel) {
                     selected = activeTab == 1,
                     onClick = { activeTab = 1 },
                     icon = { Icon(Icons.Default.Star, contentDescription = "Kundli & predictions") },
-                    label = { Text("Kundli", fontSize = 11.sp) },
+                    label = { Text(Translations.string("kundli_tab", currentLanguage), fontSize = 11.sp) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Color(0xFFFF9933),
                         selectedTextColor = Color(0xFFFF9933),
@@ -79,7 +82,7 @@ fun MainScreen(viewModel: AstrologyViewModel) {
                     selected = activeTab == 2,
                     onClick = { activeTab = 2 },
                     icon = { Icon(Icons.Default.Send, contentDescription = "Vedic AI Guru Chat") },
-                    label = { Text("Guru AI", fontSize = 11.sp) },
+                    label = { Text(Translations.string("guru_tab", currentLanguage), fontSize = 11.sp) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Color(0xFFFF9933),
                         selectedTextColor = Color(0xFFFF9933),
@@ -92,7 +95,7 @@ fun MainScreen(viewModel: AstrologyViewModel) {
                     selected = activeTab == 3,
                     onClick = { activeTab = 3 },
                     icon = { Icon(Icons.Default.ShoppingCart, contentDescription = "Dakshina offerings") },
-                    label = { Text("Dakshina", fontSize = 11.sp) },
+                    label = { Text(Translations.string("dakshina_tab", currentLanguage), fontSize = 11.sp) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Color(0xFFFF9933),
                         selectedTextColor = Color(0xFFFF9933),
@@ -118,7 +121,10 @@ fun MainScreen(viewModel: AstrologyViewModel) {
                     kundli = kundli,
                     chatHistory = chatHistory,
                     isSending = isSendingChat,
-                    onSendMessage = { viewModel.sendChatMessage(it) }
+                    onSendMessage = { viewModel.sendChatMessage(it) },
+                    currentlyPlayingText = viewModel.currentlyPlayingText,
+                    onSpeak = { viewModel.speak(it) },
+                    currentLanguage = currentLanguage
                 )
                 3 -> DakshinaView()
             }
@@ -135,6 +141,7 @@ fun ProfileTab(
 ) {
     val focusManager = LocalFocusManager.current
     val scrollState = rememberScrollState()
+    val currentLanguage by viewModel.currentLanguage.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -159,12 +166,55 @@ fun ProfileTab(
             modifier = Modifier.padding(bottom = 6.dp)
         )
         Text(
-            text = "Calculate divisions d1 to d60, identify Raj Yogas, dashas, and predictions using genuine cosmic layouts.",
+            text = Translations.string("app_subtitle", currentLanguage),
             fontSize = 13.sp,
             color = Color.LightGray,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(bottom = 24.dp, start = 16.dp, end = 16.dp)
+            modifier = Modifier.padding(bottom = 16.dp, start = 16.dp, end = 16.dp)
         )
+
+        // Language Select Field
+        Row(
+            modifier = Modifier.padding(bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = "Language",
+                tint = Color(0xFFFF9933),
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = Translations.string("select_language", currentLanguage),
+                fontSize = 13.sp,
+                color = Color(0xFFFF9933),
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        ) {
+            AppLanguage.values().forEach { lang ->
+                val active = (currentLanguage == lang)
+                ElevatedFilterChip(
+                    selected = active,
+                    onClick = { viewModel.setLanguage(lang) },
+                    label = { Text(lang.displayName, fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                    colors = FilterChipDefaults.elevatedFilterChipColors(
+                        selectedContainerColor = Color(0xFFFF9933),
+                        selectedLabelColor = Color.Black,
+                        containerColor = Color(0xFF131522),
+                        labelColor = Color.LightGray
+                    )
+                )
+            }
+        }
 
         if (kundli != null) {
             // Profile Summary loaded state
@@ -195,7 +245,7 @@ fun ProfileTab(
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Active: ${kundli.name}",
+                            text = "${Translations.string("active_profile", currentLanguage)} ${kundli.name}",
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             fontSize = 17.sp
@@ -230,7 +280,7 @@ fun ProfileTab(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text(
-                    text = "Enter Birth Coordinates",
+                    text = Translations.string("enter_coordinates", currentLanguage),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -240,7 +290,7 @@ fun ProfileTab(
                 OutlinedTextField(
                     value = viewModel.inputName,
                     onValueChange = { viewModel.inputName = it },
-                    label = { Text("Full Name") },
+                    label = { Text(Translations.string("full_name", currentLanguage)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
@@ -254,7 +304,7 @@ fun ProfileTab(
                 // DOB divided fields for extreme robustness
                 Column {
                     Text(
-                        text = "Date of Birth",
+                        text = Translations.string("date_of_birth", currentLanguage),
                         fontSize = 13.sp,
                         color = Color.LightGray,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -307,7 +357,7 @@ fun ProfileTab(
                 // TOB divided fields
                 Column {
                     Text(
-                        text = "Time of Birth",
+                        text = Translations.string("time_of_birth", currentLanguage),
                         fontSize = 13.sp,
                         color = Color.LightGray,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -380,7 +430,7 @@ fun ProfileTab(
                 OutlinedTextField(
                     value = viewModel.inputPlace,
                     onValueChange = { viewModel.inputPlace = it },
-                    label = { Text("Place of Birth (City, State, Country)") },
+                    label = { Text(Translations.string("place_of_birth", currentLanguage)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
@@ -394,7 +444,7 @@ fun ProfileTab(
                 // Gender Row selection
                 Column {
                     Text(
-                        text = "Gender",
+                        text = Translations.string("gender", currentLanguage),
                         fontSize = 13.sp,
                         color = Color.LightGray,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -405,13 +455,18 @@ fun ProfileTab(
                         listOf("Male", "Female", "Other").forEach { g ->
                             val selected = viewModel.inputGender == g
                             val bg = if (selected) Color(0xFFFF9933) else Color(0xFF242735)
+                            val transKey = when(g) {
+                                "Male" -> "male"
+                                "Female" -> "female"
+                                else -> "other"
+                            }
                             Box(
                                 modifier = Modifier
                                     .background(bg, RoundedCornerShape(12.dp))
                                     .clickable { viewModel.inputGender = g }
                                     .padding(horizontal = 20.dp, vertical = 10.dp)
                             ) {
-                                Text(g, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(Translations.string(transKey, currentLanguage), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -444,8 +499,9 @@ fun ProfileTab(
                     if (isGenerating) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                     } else {
+                        val btnLabelKey = if (kundli != null) "recalculate" else "generate_kundli"
                         Text(
-                            text = if (kundli != null) "Re-Calculate Alignments" else "Generate Vedic Kundli",
+                            text = Translations.string(btnLabelKey, currentLanguage),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -464,6 +520,10 @@ fun KundliTab(
     viewModel: AstrologyViewModel,
     kundli: KundliData?
 ) {
+    val currentLanguage by viewModel.currentLanguage.collectAsStateWithLifecycle()
+    val currentlyPlayingText = viewModel.currentlyPlayingText
+    val onSpeak: (String) -> Unit = { viewModel.speak(it) }
+
     if (kundli == null) {
         Column(
             modifier = Modifier
@@ -480,14 +540,14 @@ fun KundliTab(
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Kundli Loaded State: Empty",
+                text = Translations.string("kundli_empty_title", currentLanguage),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Enter your birth metadata on the 'Profile' tab first. Guru Dev will calculate your zodiac signs, dasha positions, divisional charts (d1 to d60) and predictions immediately.",
+                text = Translations.string("kundli_empty_desc", currentLanguage),
                 fontSize = 13.sp,
                 color = Color.Gray,
                 textAlign = TextAlign.Center,
@@ -508,7 +568,7 @@ fun KundliTab(
         ) {
             // Screen Title
             Text(
-                text = "${kundli.name}'s Divisional Charts",
+                text = "${kundli.name}'s ${Translations.string("divisional_charts", currentLanguage)}",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFFFFD700)
@@ -572,7 +632,7 @@ fun KundliTab(
 
             // Planets Placements Table/Grid representation
             Text(
-                text = "Planetary Placements (Lagna Chart)",
+                text = Translations.string("planetary_placements", currentLanguage),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -600,7 +660,7 @@ fun KundliTab(
 
             // Raj Yogas Listing
             Text(
-                text = "Applicable Raj Yogas",
+                text = Translations.string("applicable_raj_yogas", currentLanguage),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFFFF9933),
@@ -608,7 +668,7 @@ fun KundliTab(
             )
             if (kundli.rajYogas.isEmpty()) {
                 Text(
-                    text = "No severe Raj Yogas calculated in current period.",
+                    text = Translations.string("no_yogas", currentLanguage),
                     fontSize = 13.sp,
                     color = Color.Gray
                 )
@@ -633,13 +693,32 @@ fun KundliTab(
                                     modifier = Modifier.size(24.dp)
                                 )
                                 Spacer(modifier = Modifier.width(16.dp))
-                                Column {
-                                    Text(
-                                        text = y.name,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        color = Color.White
-                                    )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = y.name,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = Color.White,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        val isPlaying = currentlyPlayingText == y.description
+                                        IconButton(
+                                            onClick = { onSpeak(y.description) },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isPlaying) Icons.Default.Close else Icons.Default.PlayArrow,
+                                                contentDescription = "Play description",
+                                                tint = if (isPlaying) Color.Green else Color.Gray,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = y.description,
@@ -667,7 +746,7 @@ fun KundliTab(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "Current Period (Maha Dasha)",
+                            text = Translations.string("current_period", currentLanguage),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFFF9933)
@@ -680,18 +759,18 @@ fun KundliTab(
                             color = Color.White
                         )
                         Text(
-                            text = "Active Till: ${kundli.dasha.currentMahaDasha.endDate}",
+                            text = "${Translations.string("active_till", currentLanguage)} ${kundli.dasha.currentMahaDasha.endDate}",
                             fontSize = 11.sp,
                             color = Color.LightGray,
                             modifier = Modifier.padding(top = 2.dp)
                         )
                         
                         Spacer(modifier = Modifier.height(10.dp))
-                        Divider(color = Color.DarkGray)
+                        HorizontalDivider(color = Color.DarkGray)
                         Spacer(modifier = Modifier.height(8.dp))
                         
                         Text(
-                            text = "Sub Period (Antar Dasha)",
+                            text = Translations.string("sub_period", currentLanguage),
                             fontSize = 11.sp,
                             color = Color.Gray
                         )
@@ -702,7 +781,7 @@ fun KundliTab(
                             color = Color.White
                         )
                         Text(
-                            text = "Ends: ${kundli.dasha.currentAntarDasha.endDate}",
+                            text = "${Translations.string("ends", currentLanguage)} ${kundli.dasha.currentAntarDasha.endDate}",
                             fontSize = 10.sp,
                             color = Color.LightGray
                         )
@@ -717,7 +796,7 @@ fun KundliTab(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "Auspicious Directions",
+                            text = Translations.string("auspicious_directions", currentLanguage),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFFFD700)
@@ -749,35 +828,47 @@ fun KundliTab(
 
             // Real Detailed predictions
             Text(
-                text = "Real Vedic Kundli Predictions (Details)",
+                text = Translations.string("real_predictions", currentLanguage),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 modifier = Modifier.padding(top = 12.dp)
             )
 
+            val p1Text = kundli.generalPredictions["personality"] ?: "..."
             PredictionCard(
-                title = "1. Personality & Swabhava",
-                content = kundli.generalPredictions["personality"] ?: "Detailed calculations of ascendant sign trends...",
-                icon = Icons.Default.Face
+                title = Translations.string("personality_title", currentLanguage),
+                content = p1Text,
+                icon = Icons.Default.Face,
+                currentlyPlayingText = currentlyPlayingText,
+                onSpeak = onSpeak
             )
 
+            val p2Text = kundli.generalPredictions["career"] ?: "..."
             PredictionCard(
-                title = "2. Career & Artha (Finance)",
-                content = kundli.generalPredictions["career"] ?: "10th house dashboard calculations...",
-                icon = Icons.Default.Build
+                title = Translations.string("career_title", currentLanguage),
+                content = p2Text,
+                icon = Icons.Default.Build,
+                currentlyPlayingText = currentlyPlayingText,
+                onSpeak = onSpeak
             )
 
+            val p3Text = kundli.generalPredictions["relationships"] ?: "..."
             PredictionCard(
-                title = "3. Kama (Love & Family)",
-                content = kundli.generalPredictions["relationships"] ?: "7th house Venus placements...",
-                icon = Icons.Default.FavoriteBorder
+                title = Translations.string("love_title", currentLanguage),
+                content = p3Text,
+                icon = Icons.Default.FavoriteBorder,
+                currentlyPlayingText = currentlyPlayingText,
+                onSpeak = onSpeak
             )
 
+            val p4Text = kundli.generalPredictions["health"] ?: "..."
             PredictionCard(
-                title = "4. Health & Wellness",
-                content = kundli.generalPredictions["health"] ?: "6th house health indicators...",
-                icon = Icons.Default.List
+                title = Translations.string("health_title", currentLanguage),
+                content = p4Text,
+                icon = Icons.Default.List,
+                currentlyPlayingText = currentlyPlayingText,
+                onSpeak = onSpeak
             )
 
             // Limit Warning / Vedic Facts
@@ -792,7 +883,10 @@ fun KundliTab(
                 Column(
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Warning,
                             contentDescription = "Alert",
@@ -801,11 +895,24 @@ fun KundliTab(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Astrology Boundaries (Must Read)",
+                            text = Translations.string("astrology_boundaries", currentLanguage),
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            fontSize = 15.sp
+                            fontSize = 15.sp,
+                            modifier = Modifier.weight(1f)
                         )
+                        val isPlaying = currentlyPlayingText == kundli.limitationsWarning
+                        IconButton(
+                            onClick = { onSpeak(kundli.limitationsWarning) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Default.Close else Icons.Default.PlayArrow,
+                                contentDescription = "Speak boundary notes",
+                                tint = if (isPlaying) Color.Green else Color.Gray,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
@@ -871,7 +978,9 @@ fun PlanetDetailCard(
 fun PredictionCard(
     title: String,
     content: String,
-    icon: ImageVector
+    icon: ImageVector,
+    currentlyPlayingText: String?,
+    onSpeak: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -904,6 +1013,19 @@ fun PredictionCard(
                     color = Color.White,
                     modifier = Modifier.weight(1f)
                 )
+                val isPlaying = currentlyPlayingText == content
+                IconButton(
+                    onClick = { onSpeak(content) },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Default.Close else Icons.Default.PlayArrow,
+                        contentDescription = "Read Aloud",
+                        tint = if (isPlaying) Color.Green else Color.Gray,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                     contentDescription = "Expand",
@@ -913,7 +1035,7 @@ fun PredictionCard(
 
             if (expanded) {
                 Spacer(modifier = Modifier.height(12.dp))
-                Divider(color = Color.DarkGray)
+                HorizontalDivider(color = Color.DarkGray)
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = content,

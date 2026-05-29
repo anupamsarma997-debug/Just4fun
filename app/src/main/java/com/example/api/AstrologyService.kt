@@ -37,7 +37,8 @@ object AstrologyService {
         dob: String, // e.g. "2000-01-01"
         tob: String, // e.g. "12:30 PM"
         place: String,
-        gender: String
+        gender: String,
+        language: String = "English"
     ): KundliData? {
         val apiKey = BuildConfig.GEMINI_API_KEY
         if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
@@ -76,6 +77,12 @@ object AstrologyService {
             6. Determine Auspicious Directions (Success, Wealth/Money, Relationships/Love, Spirituality/Moksh) based on Vedic principles.
             7. Provide deep Vedic predictions for: Personality, Career/Finance, Relationships, and Health.
             8. Provide a crucial Vedic warning 'limitationsWarning' explaining what Vedic Astrology CANNOT predict (e.g. lottery numbers, stock price movements, exact death timings, spouse name/face). Warn the user that if some fake astrologer claims to know these, they are likely using tricks like face-reading, cold reading, or simple deception.
+            9. TRANSLATION MANDATE: All narrative text properties (including the 'lagna' string value, descriptions of 'rajYogas', values of 'auspiciousDirections', and all predicting paragraphs inside 'generalPredictions', and the warning inside 'limitationsWarning') MUST be written entirely in the requested language: $language.
+               - If the requested language is 'Hindi', write in Devanagari script.
+               - If the requested language is 'Assamese', write in the correct Assamese vocabulary using Bengali-Assamese script.
+               - If the requested language is 'Bengali', write in the correct Bengali vocabulary using Bengali script.
+               - If the requested language is 'English', use pure English.
+               - Ensure proper phrasing so that we can play this text aloud using standard Text-to-Speech engines for that language.
             
             Return the output in RAW JSON format strictly matching the JSON schema below. Your response must only be the JSON, with no markdown formatting.
             
@@ -161,7 +168,8 @@ object AstrologyService {
     suspend fun getAstrologyChatResponse(
         kundli: KundliData?,
         chatHistory: List<Pair<String, Boolean>>, // userPrompt to isUser
-        latestMessage: String
+        latestMessage: String,
+        language: String = "English"
     ): String {
         val apiKey = BuildConfig.GEMINI_API_KEY
         if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
@@ -190,6 +198,13 @@ object AstrologyService {
             If the user asks something impossible to predict by Vedic Science (e.g. lottery numbers, stocks peak, specific death dates, face reading, spouse name), explicitly warn them that authentic Vedic astrology cannot predict this, and any astrologer claiming to do so is running a scam.
             Always maintain a spiritually calm, encouraging, and respectful tone. Use Hindi terms like 'Kundli', 'Graha', 'Dasha', 'Yoga' naturally.
             If a Kundli is active, reference their planetary periods and houses to answer specifically.
+            
+            LANGUAGE MANDATE: You MUST respond entirely in the requested language: $language.
+            - If requested 'Hindi', use Hindi words written in Devanagari script.
+            - If requested 'Assamese', use correct Assamese vocabulary written in Bengali-Assamese script.
+            - If requested 'Bengali', use correct Bengali vocabulary written in Bengali script.
+            - If requested 'English', use English.
+            Ensure clean, readable phrasing so the user can easily listen to your answers using Text-to-Speech narration. Do not include excessive asterisks or markdown styling in your text response.
         """.trimIndent()
 
         // Build Gemini conversational payload

@@ -28,12 +28,21 @@ import androidx.compose.ui.unit.sp
 import com.example.model.KundliData
 import kotlinx.coroutines.launch
 
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import com.example.util.Translations
+
+import com.example.viewmodel.AppLanguage
+
 @Composable
 fun VedicChatView(
     kundli: KundliData?,
     chatHistory: List<Pair<String, Boolean>>, // userPrompt -> isUser
     isSending: Boolean,
     onSendMessage: (String) -> Unit,
+    currentlyPlayingText: String?,
+    onSpeak: (String) -> Unit,
+    currentLanguage: AppLanguage,
     modifier: Modifier = Modifier
 ) {
     var textState by remember { mutableStateOf("") }
@@ -93,13 +102,13 @@ fun VedicChatView(
                 ) {
                     Column {
                         Text(
-                            text = "Reading for: ${kundli.name}",
+                            text = "${Translations.string("active_profile", currentLanguage)} ${kundli.name}",
                             color = Color(0xFFFFD700),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Lagna: ${kundli.lagna} | Maha Dasha: ${kundli.dasha.currentMahaDasha.planet}",
+                            text = "Lagna: ${kundli.lagna} | ${Translations.string("current_period", currentLanguage)}: ${kundli.dasha.currentMahaDasha.planet}",
                             color = Color.Gray,
                             fontSize = 11.sp
                         )
@@ -149,7 +158,7 @@ fun VedicChatView(
                     
                     // Quick starters
                     Text(
-                        text = "Try asking:",
+                        text = Translations.string("try_asking", currentLanguage),
                         fontSize = 11.sp,
                         color = Color(0xFFFFD700),
                         fontWeight = FontWeight.Bold,
@@ -211,15 +220,35 @@ fun VedicChatView(
                                     )
                                     .padding(horizontal = 16.dp, vertical = 12.dp)
                                     .widthIn(max = 290.dp)
-                            ) {
+                             ) {
                                 Column {
-                                    Text(
-                                        text = if (isUser) "You" else "Jyotish Guru",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isUser) Color(0xFF8CD8FF) else Color(0xFFFF9933),
-                                        modifier = Modifier.padding(bottom = 4.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (isUser) "You" else "Jyotish Guru",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isUser) Color(0xFF8CD8FF) else Color(0xFFFF9933),
+                                            modifier = Modifier.padding(bottom = 4.dp)
+                                        )
+                                        if (!isUser) {
+                                            val isPlaying = currentlyPlayingText == turn.first
+                                            IconButton(
+                                                onClick = { onSpeak(turn.first) },
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isPlaying) Icons.Default.Close else Icons.Default.PlayArrow,
+                                                    contentDescription = "Speak response",
+                                                    tint = if (isPlaying) Color.Green else Color(0xFFFF9933),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
                                         text = turn.first,
                                         color = Color.White,
@@ -253,7 +282,7 @@ fun VedicChatView(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Guru dev is contemplating planetary alignments...",
+                    text = Translations.string("contemplating", currentLanguage),
                     color = Color.Gray,
                     fontSize = 12.sp
                 )
@@ -275,7 +304,7 @@ fun VedicChatView(
                 OutlinedTextField(
                     value = textState,
                     onValueChange = { textState = it },
-                    placeholder = { Text("Ask Guru Dev about astrology...", color = Color.Gray) },
+                    placeholder = { Text(Translations.string("ask_placeholder", currentLanguage), color = Color.Gray) },
                     maxLines = 4,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,

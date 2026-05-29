@@ -3,6 +3,7 @@ package com.example.viewmodel
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import android.speech.tts.TextToSpeech
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,10 +15,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.util.Locale
 
-class AstrologyViewModel(application: Application) : AndroidViewModel(application) {
+class AstrologyViewModel(application: Application) : AndroidViewModel(application), TextToSpeech.OnInitListener {
     private val TAG = "AstrologyViewModel"
     private val prefs = application.getSharedPreferences("AstrologyPrefs", Context.MODE_PRIVATE)
+
+    // TextToSpeech States
+    private var tts: TextToSpeech? = null
+    var isTtsReady by mutableStateOf(false)
+        private set
+
+    var currentlyPlayingText by mutableStateOf<String?>(null)
+        private set
+
+    // Language State
+    private val _currentLanguage = MutableStateFlow(AppLanguage.ENGLISH)
+    val currentLanguage: StateFlow<AppLanguage> = _currentLanguage
 
     // Form inputs
     var inputName by mutableStateOf("")
@@ -50,7 +64,87 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
     val errorMessage: StateFlow<String?> = _errorMessage
 
     init {
+        // Load language setting saved earlier
+        val langCode = prefs.getString("app_language_code", "en")
+        _currentLanguage.value = AppLanguage.values().find { it.code == langCode } ?: AppLanguage.ENGLISH
+
         loadCachedKundli()
+
+        // Init TTS
+        try {
+            tts = TextToSpeech(application, this)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed creating TTS engine instance", e)
+        }
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            isTtsReady = true
+            setTtsLanguageForCurrentAppLanguage()
+        } else {
+            Log.e(TAG, "Initialization of TTS failed with status $status")
+        }
+    }
+
+    fun setLanguage(lang: AppLanguage) {
+        _currentLanguage.value = lang
+        prefs.edit().putString("app_language_code", lang.code).apply()
+        if (isTtsReady) {
+            setTtsLanguageForCurrentAppLanguage()
+        }
+        stopSpeaking()
+    }
+
+    fun speak(text: String) {
+        if (!isTtsReady || tts == null) {
+            Log.e(TAG, "TTS not ready or uninitialized")
+            return
+        }
+
+        // Strip simple markdown characters so read back sounds natural
+        val cleanText = text
+            .replace(Regex("[*#_`~>•]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        if (cleanText.isEmpty()) return
+
+        if (currentlyPlayingText == text) {
+            stopSpeaking()
+        } else {
+            stopSpeaking() // stop previous playing track
+            currentlyPlayingText = text
+            setTtsLanguageForCurrentAppLanguage()
+            tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "VedicKundliSpeechId")
+        }
+    }
+
+    fun stopSpeaking() {
+        tts?.stop()
+        currentlyPlayingText = null
+    }
+
+    private fun setTtsLanguageForCurrentAppLanguage() {
+        val locale = when (_currentLanguage.value) {
+            AppLanguage.ENGLISH -> Locale.US
+            AppLanguage.HINDI -> Locale("hi", "IN")
+            AppLanguage.BENGALI -> Locale("bn", "IN")
+            AppLanguage.ASSAMESE -> Locale("bn", "IN") // Bengali TTS language engine functions excellently for Assamese too
+        }
+        try {
+            val result = tts?.setLanguage(locale)
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                // Set fallback
+                if (_currentLanguage.value == AppLanguage.ASSAMESE) {
+                    tts?.setLanguage(Locale("bn", "IN"))
+                } else {
+                    tts?.setLanguage(Locale.US)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed setting language on engine", e)
+        }
     }
 
     fun selectChart(chartType: String) {
@@ -70,7 +164,12 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
 
         if (name.isEmpty() || day.isEmpty() || month.isEmpty() || year.isEmpty() ||
             hour.isEmpty() || min.isEmpty() || place.isEmpty()) {
-            _errorMessage.value = "इस समय सभी जानकारी आवश्यक हैं! Please fill all fields."
+            _errorMessage.value = when(_currentLanguage.value) {
+                AppLanguage.ENGLISH -> "Please fill all fields."
+                AppLanguage.HINDI -> "इस समय सभी जानकारी आवश्यक हैं!"
+                AppLanguage.ASSAMESE -> "অনুগ্ৰহ কৰি সকলো তথ্য সম্পূৰ্ণ কৰক।"
+                AppLanguage.BENGALI -> "দয়া করে সবগুলি তথ্য পূরণ করুন।"
+            }
             return
         }
 
@@ -87,7 +186,8 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
                     dob = dob,
                     tob = tob,
                     place = place,
-                    gender = gender
+                    gender = gender,
+                    language = _currentLanguage.value.promptName
                 )
                 if (data != null) {
                     _kundliData.value = data
@@ -121,7 +221,8 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
                 val response = AstrologyService.getAstrologyChatResponse(
                     kundli = _kundliData.value,
                     chatHistory = currentHistory.dropLast(1), // Send previous turns to Gemini
-                    latestMessage = text
+                    latestMessage = text,
+                    language = _currentLanguage.value.promptName
                 )
                 val updatedHistory = _chatHistory.value.toMutableList()
                 updatedHistory.add(Pair(response, false)) // Add Guru response
@@ -133,6 +234,15 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
             } finally {
                 _isSendingChat.value = false
             }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        try {
+            tts?.shutdown()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error shutting down TTS session in ViewModel", e)
         }
     }
 
