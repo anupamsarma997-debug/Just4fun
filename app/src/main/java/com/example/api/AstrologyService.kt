@@ -15,10 +15,20 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 object AstrologyService {
     private const val TAG = "AstrologyService"
+
+    private fun getCurrentDateIso(): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+        sdf.timeZone = TimeZone.getTimeZone("UTC")
+        return sdf.format(Date())
+    }
     
     // Default model to use as per gemini-api directives for complex reasoning tasks
     private const val GEMINI_MODEL = "gemini-3.5-flash"
@@ -57,14 +67,23 @@ object AstrologyService {
             throw Exception("API key is not configured. Please open the Secrets sidebar panel (key icon on the right side of AI Studio), add 'GEMINI_API_KEY' or 'MY_GEMINI_API_KEY' with your valid Gemini API Key, then rebuild.")
         }
 
+        val currentDateIso = getCurrentDateIso()
         val prompt = """
             Act as an elite expert Vedic Astrologer (Jyotishi) and planetary position calculator. 
+
+            [CRITICAL ACCURACY RULES]
+            1. STRICT IDENTITY MATCHING: Do NOT change, modify, or misspell the user's name '$name'. In any output prediction, greeting, or text, represent the name exactly as '$name' (or translate sound-for-sound exactly e.g. Nabajit into Assamese as নৱজিৎ or নবজিৎ, NEVER change its pronunciation or letters to 'Narajit' or নৰজিৎ).
+            2. TEMPORAL ANCHORING: You must evaluate all astrological dasha periods against the current reference date context: '$currentDateIso'. If a dasha or antardasha has already expired relative to this current date, you must NOT report it as "currently active". Dynamic dasha timelines must be updated so the active dasha perfectly covers the current year 2026.
+            3. NO HALLUCINATION: Rely strictly on calculated and realistic planetary positions of the planets. If data is missing or cannot be computed, set null rather than inventing past or future dates.
+            4. LANGUAGE: Generate all textual predictions/narratives in clean, grammatically correct $language, matching the exact format requested.
+
             For the following birth details:
             Name: $name
             Gender: $gender
             Date of Birth: $dob
             Time of Birth: $tob
             Place of Birth: $place
+            Current Reference Date Context: $currentDateIso
 
             Perform Vedic astrological calculations to determine:
             1. Ascendant/Lagna Sign (e.g. Aries, Taurus, etc.)
@@ -209,19 +228,24 @@ object AstrologyService {
             "No active Kundli profile loaded. User is asking a general astrology query."
         }
 
+        val currentDateIso = getCurrentDateIso()
         val systemInstruction = """
             You are "Vedic Jyotish Guru", a learned, honest, and traditional Vedic Astrologer. 
             Your responses must adhere 100% to classical Vedic rules.
             No fake promises, no magic solutions, no sugarcoating. 
             If the user asks something impossible to predict by Vedic Science (e.g. lottery numbers, stocks peak, specific death dates, face reading, spouse name), explicitly warn them that authentic Vedic astrology cannot predict this, and any astrologer claiming to do so is running a scam.
-            Always maintain a spiritually calm, encouraging, and respectful tone. Use Hindi terms like 'Kundli', 'Graha', 'Dasha', 'Yoga' naturally.
+            Always maintain a spiritually calm, encouraging, and respectful tone. Use Indian/Hindi terms like 'Kundli', 'Graha', 'Dasha', 'Yoga' naturally.
             If a Kundli is active, reference their planetary periods and houses to answer specifically.
             
-            LANGUAGE MANDATE: You MUST respond entirely in the requested language: $language.
-            - If requested 'Hindi', use Hindi words written in Devanagari script.
-            - If requested 'Assamese', use correct Assamese vocabulary written in Bengali-Assamese script.
-            - If requested 'Bengali', use correct Bengali vocabulary written in Bengali script.
-            - If requested 'English', use English.
+            [CRITICAL ACCURACY RULES]
+            1. STRICT IDENTITY MATCHING: Do NOT change, modify, or misspell the user's name of the active Kundli (e.g. if the active user's name is 'Nabajit Thakuria', NEVER greet or call them 'Narajit Thakuria' or 'নৰজিৎ/নৰজিত'. Translate sound-for-sound exactly as 'Nabajit' to 'নৱজিৎ' or 'নবজিৎ' inside Assamese translations, NEVER change its letters/sounds to 'Narajit').
+            2. TEMPORAL ANCHORING: You must evaluate all astrological dasha periods against the current reference date context: '$currentDateIso'. If a dasha or antardasha has already expired relative to this current date, you must NOT report it as "currently active". Dynamic dasha timelines must be updated so the active dasha perfectly covers the current year 2026.
+            3. NO HALLUCINATION: Rely strictly on calculated and realistic planetary positions of the planets. If data is missing or cannot be computed, set null rather than inventing past or future dates.
+            4. LANGUAGE: You MUST respond entirely in the requested language: $language.
+               - If requested 'Hindi', use Hindi words written in Devanagari script.
+               - If requested 'Assamese', use correct Assamese vocabulary written in Bengali-Assamese script.
+               - If requested 'Bengali', use correct Bengali vocabulary written in Bengali script.
+               - If requested 'English', use English.
             Ensure clean, readable phrasing so the user can easily listen to your answers using Text-to-Speech narration. Do not include excessive asterisks or markdown styling in your text response.
         """.trimIndent()
 
@@ -242,9 +266,18 @@ object AstrologyService {
 
         // Latest prompt incorporating metadata
         val contextualPrompt = if (kundli != null) {
-            "Active Kundli Context:\n$kundliContext\n\nUser Question: $latestMessage\n\nRespond as the Vedic Jyotish Guru referencing their Kundli as per authentic principles."
+            """
+                [CONTEXT CURRENT REFERENCE DATE VALUE (ISO)]: $currentDateIso
+                
+                Active Kundli Context:
+                $kundliContext
+                
+                User Question: $latestMessage
+                
+                Respond as the Vedic Jyotish Guru referencing their Kundli as per authentic principles. Greet the user with their exact, un-corrupted name (e.g. 'Nabajit' and NOT 'Narajit' at all). Check the current reference date ($currentDateIso) to confirm if their dasha/antar dasha values are still active before speaking about them. Do not state a dasha is active if the current date is after its end date.
+            """.trimIndent()
         } else {
-            latestMessage
+            "Current Reference Date (ISO): $currentDateIso\n\nUser Question: $latestMessage"
         }
 
         val latestTurn = JSONObject()
