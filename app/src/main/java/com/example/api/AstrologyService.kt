@@ -32,6 +32,18 @@ object AstrologyService {
 
     private val mediaType = "application/json; charset=utf-8".toMediaType()
 
+    private fun getActiveApiKey(): String {
+        val key1 = BuildConfig.GEMINI_API_KEY
+        if (key1.isNotEmpty() && key1 != "MY_GEMINI_API_KEY" && key1 != "MY_GEMINI_API_KEY_PLACEHOLDER") {
+            return key1
+        }
+        val key2 = BuildConfig.MY_GEMINI_API_KEY
+        if (key2.isNotEmpty() && key2 != "MY_GEMINI_API_KEY" && key2 != "MY_GEMINI_API_KEY_PLACEHOLDER") {
+            return key2
+        }
+        return ""
+    }
+
     suspend fun generateKundli(
         name: String,
         dob: String, // e.g. "2000-01-01"
@@ -40,9 +52,9 @@ object AstrologyService {
         gender: String,
         language: String = "English"
     ): KundliData? {
-        val apiKey = BuildConfig.GEMINI_API_KEY
-        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
-            throw Exception("API key is not configured. Please open the Secrets sidebar panel (key icon on the right side of AI Studio), add 'GEMINI_API_KEY' with your valid Gemini API Key, then rebuild.")
+        val apiKey = getActiveApiKey()
+        if (apiKey.isEmpty()) {
+            throw Exception("API key is not configured. Please open the Secrets sidebar panel (key icon on the right side of AI Studio), add 'GEMINI_API_KEY' or 'MY_GEMINI_API_KEY' with your valid Gemini API Key, then rebuild.")
         }
 
         val prompt = """
@@ -177,9 +189,9 @@ object AstrologyService {
         latestMessage: String,
         language: String = "English"
     ): String {
-        val apiKey = BuildConfig.GEMINI_API_KEY
-        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
-            return "Vedic Astro Error: Gemini API Key is missing. Please set 'GEMINI_API_KEY' in AI Studio Secrets."
+        val apiKey = getActiveApiKey()
+        if (apiKey.isEmpty()) {
+            return "Vedic Astro Error: Gemini API Key is missing. Please set 'GEMINI_API_KEY' or 'MY_GEMINI_API_KEY' in AI Studio Secrets."
         }
 
         val kundliContext = if (kundli != null) {

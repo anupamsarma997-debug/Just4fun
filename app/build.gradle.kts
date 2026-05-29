@@ -61,8 +61,16 @@ android {
 // Create a .env file from environment variables if present during gradle build
 val envFile = project.rootProject.file(".env")
 val envApiKey = System.getenv("GEMINI_API_KEY")
+val envMyApiKey = System.getenv("MY_GEMINI_API_KEY")
+val lines = mutableListOf<String>()
 if (!envApiKey.isNullOrEmpty()) {
-  envFile.writeText("GEMINI_API_KEY=$envApiKey\n")
+  lines.add("GEMINI_API_KEY=$envApiKey")
+}
+if (!envMyApiKey.isNullOrEmpty()) {
+  lines.add("MY_GEMINI_API_KEY=$envMyApiKey")
+}
+if (lines.isNotEmpty()) {
+  envFile.writeText(lines.joinToString("\n") + "\n")
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
