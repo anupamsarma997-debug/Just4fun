@@ -1,0 +1,482 @@
+package com.example.api
+
+import android.util.Log
+import com.example.model.AntarDasha
+import com.example.model.AstrologicalChart
+import com.example.model.DashaInfo
+import com.example.model.KundliData
+import com.example.model.MahaDasha
+import com.example.model.PlanetPosition
+import com.example.model.RajYogaInfo
+import com.example.BuildConfig
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+object AstrologyService {
+    private const val TAG = "AstrologyService"
+    
+    // Default model to use as per gemini-api directives for complex reasoning tasks
+    private const val GEMINI_MODEL = "gemini-3.5-flash"
+    private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent"
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(90, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS)
+        .build()
+
+    private val mediaType = "application/json; charset=utf-8".toMediaType()
+
+    suspend fun generateKundli(
+        name: String,
+        dob: String, // e.g. "2000-01-01"
+        tob: String, // e.g. "12:30 PM"
+        place: String,
+        gender: String
+    ): KundliData? {
+        val apiKey = BuildConfig.GEMINI_API_KEY
+        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
+            Log.e(TAG, "API Key is empty or placeholder!")
+            return null
+        }
+
+        val prompt = """
+            Act as an elite expert Vedic Astrologer (Jyotishi) and planetary position calculator. 
+            For the following birth details:
+            Name: $name
+            Gender: $gender
+            Date of Birth: $dob
+            Time of Birth: $tob
+            Place of Birth: $place
+
+            Perform Vedic astrological calculations to determine:
+            1. Ascendant/Lagna Sign (e.g. Aries, Taurus, etc.)
+            2. Vedic planetary placements (Lagna, Sun, Moon, Mars, Mercury, Jupiter, Venus, Saturn, Rahu, Ketu) with their exact Sign, Degree (0-30), and House placement (1 to 12) inside the main D1 Lagna Chart.
+            3. Generate the following divisional charts: 
+               - D1 (Lagna / Rashi)
+               - D2 (Hora)
+               - D3 (Drekkana)
+               - D4 (Chathurthamsa)
+               - D6 (Shashthamsa)
+               - D9 (Navamsha)
+               - D10 (Dashamsha)
+               - D60 (Shastiamsha)
+               
+               For EACH chart, provide:
+               - 'houseSigns': A mapping from house number '1' to '12' to the sign number (1 for Aries, 2 for Taurus, ..., 12 for Pisces) placed in that house. Note that for Vedic charts: if Lagna is Aries (1), House 1 gets sign 1, House 2 gets sign 2, etc. If Lagna is Libra (7), House 1 gets sign 7, House 2 gets sign 8, etc. House sequence is counter-clockwise and increases by 1 sign modulo 12.
+               - 'housePlacements': A mapping from house number '1' to '12' listing the abbreviation of planets situated in that house. Planet abbreviations: 'As' (Ascendant/Lagna), 'Su' (Sun), 'Mo' (Moon), 'Ma' (Mars), 'Me' (Mercury), 'Ju' (Jupiter), 'Ve' (Venus), 'Sa' (Saturn), 'Ra' (Rahu), 'Ke' (Ketu).
+               
+            4. Identify at least 3-4 applicable Raj Yogas (e.g. Gajakesari Yoga, Pancha Mahapurusha Yoga, Raja Yoga, Budhaditya Yoga, Vipreet Raj Yoga, Neechbhanga Raj Yoga) with precise descriptions.
+            5. Provide Maha Dasha, Antar Dasha details. List the current Maha Dasha planet, start/end dates, current Antar Dasha planet, start/end dates, and 3 upcoming Maha Dashas.
+            6. Determine Auspicious Directions (Success, Wealth/Money, Relationships/Love, Spirituality/Moksh) based on Vedic principles.
+            7. Provide deep Vedic predictions for: Personality, Career/Finance, Relationships, and Health.
+            8. Provide a crucial Vedic warning 'limitationsWarning' explaining what Vedic Astrology CANNOT predict (e.g. lottery numbers, stock price movements, exact death timings, spouse name/face). Warn the user that if some fake astrologer claims to know these, they are likely using tricks like face-reading, cold reading, or simple deception.
+            
+            Return the output in RAW JSON format strictly matching the JSON schema below. Your response must only be the JSON, with no markdown formatting.
+            
+            Schema:
+            {
+              "name": "$name",
+              "dob": "$dob",
+              "tob": "$tob",
+              "place": "$place",
+              "gender": "$gender",
+              "lagna": "Ascendant Sign",
+              "planets": [
+                { "name": "Sun", "sign": "Taurus", "degree": 14.5, "house": 2 },
+                ...
+              ],
+              "charts": {
+                "D1": {
+                  "houseSigns": { "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, "10": 10, "11": 11, "12": 12 },
+                  "housePlacements": { "1": ["As"], "2": ["Su", "Me"], "3": [], "4": [], "5": [], "6": ["Mo"], "7": ["Ra"], "8": [], "9": [], "10": ["Ju"], "11": [], "12": ["Sa", "Ke"] }
+                },
+                "D2": { ... },
+                "D3": { ... },
+                "D4": { ... },
+                "D6": { ... },
+                "D9": { ... },
+                "D10": { ... },
+                "D60": { ... }
+              },
+              "rajYogas": [
+                { "name": "Gajakesari Yoga", "description": "Formed when Jupiter is in angular houses from the Moon. Bestows wealth, wisdom, and lifelong reputation.", "isApplicable": true }
+              ],
+              "dasha": {
+                "currentMahaDasha": { "planet": "Jupiter", "startDate": "2020-01-01", "endDate": "2036-01-01" },
+                "currentAntarDasha": { "planet": "Saturn", "startDate": "2024-03-01", "endDate": "2026-09-01" },
+                "upcomingDashas": [
+                  { "planet": "Saturn", "startDate": "2036-01-01", "endDate": "2055-01-01" },
+                  { "planet": "Mercury", "startDate": "2055-01-01", "endDate": "2072-01-01" }
+                ]
+              },
+              "auspiciousDirections": {
+                "Success": "North",
+                "Wealth": "North-East",
+                "Relationships": "East",
+                "Spirituality": "West"
+              },
+              "generalPredictions": {
+                "personality": "Detailed Vedic analysis of personality...",
+                "career": "Deep carrier and finance analysis...",
+                "relationships": "True relationship potential...",
+                "health": "Health tendencies and precautions..."
+              },
+              "limitationsWarning": "Authentic Vedic astrology provides mathematical planetary periods representing life tendencies, not crystal ball readings. Anyone claiming to tell you lottery numbers, precise stock heights, exact spouse names or face details is a fraud. Vedic Astrology focuses on self-discovery and destiny lines."
+            }
+        """.trimIndent()
+
+        val jsonRequest = buildGeminiRequest(prompt)
+        val request = Request.Builder()
+            .url("$BASE_URL?key=$apiKey")
+            .post(jsonRequest.toRequestBody(mediaType))
+            .build()
+
+        try {
+            val bodyString = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        Log.e(TAG, "Unsuccessful call: ${response.code}")
+                        null
+                    } else {
+                        response.body?.string()
+                    }
+                }
+            } ?: return null
+
+            val responseJson = JSONObject(bodyString)
+            val textContent = parseGeminiText(responseJson) ?: return null
+            return parseKundliJson(textContent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error generating Kundli", e)
+            return null
+        }
+    }
+
+    suspend fun getAstrologyChatResponse(
+        kundli: KundliData?,
+        chatHistory: List<Pair<String, Boolean>>, // userPrompt to isUser
+        latestMessage: String
+    ): String {
+        val apiKey = BuildConfig.GEMINI_API_KEY
+        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
+            return "Error: Gemini API Key is missing. Please set it in AI Studio Secrets."
+        }
+
+        val kundliContext = if (kundli != null) {
+            """
+                User generated Kundli information:
+                Name: ${kundli.name} (Gender: ${kundli.gender})
+                Birth: ${kundli.dob} at ${kundli.tob} in ${kundli.place}
+                Lagna/Ascendant: ${kundli.lagna}
+                Planetary Positions: ${kundli.planets.joinToString { "${it.name} in ${it.sign} in house ${it.house}" }}
+                Current Maha Dasha: ${kundli.dasha.currentMahaDasha.planet} (till ${kundli.dasha.currentMahaDasha.endDate})
+                Current Antar Dasha: ${kundli.dasha.currentAntarDasha.planet} (till ${kundli.dasha.currentAntarDasha.endDate})
+                Raj Yogas: ${kundli.rajYogas.filter { it.isApplicable }.joinToString { it.name }}
+            """.trimIndent()
+        } else {
+            "No active Kundli profile loaded. User is asking a general astrology query."
+        }
+
+        val systemInstruction = """
+            You are "Vedic Jyotish Guru", a learned, honest, and traditional Vedic Astrologer. 
+            Your responses must adhere 100% to classical Vedic rules.
+            No fake promises, no magic solutions, no sugarcoating. 
+            If the user asks something impossible to predict by Vedic Science (e.g. lottery numbers, stocks peak, specific death dates, face reading, spouse name), explicitly warn them that authentic Vedic astrology cannot predict this, and any astrologer claiming to do so is running a scam.
+            Always maintain a spiritually calm, encouraging, and respectful tone. Use Hindi terms like 'Kundli', 'Graha', 'Dasha', 'Yoga' naturally.
+            If a Kundli is active, reference their planetary periods and houses to answer specifically.
+        """.trimIndent()
+
+        // Build Gemini conversational payload
+        val contentsArray = JSONArray()
+
+        // We append the chat history
+        for (turn in chatHistory) {
+            val contentObject = JSONObject()
+            contentObject.put("role", if (turn.second) "user" else "model")
+            val partsArray = JSONArray()
+            val partObject = JSONObject()
+            partObject.put("text", turn.first)
+            partsArray.put(partObject)
+            contentObject.put("parts", partsArray)
+            contentsArray.put(contentObject)
+        }
+
+        // Latest prompt incorporating metadata
+        val contextualPrompt = if (kundli != null) {
+            "Active Kundli Context:\n$kundliContext\n\nUser Question: $latestMessage\n\nRespond as the Vedic Jyotish Guru referencing their Kundli as per authentic principles."
+        } else {
+            latestMessage
+        }
+
+        val latestTurn = JSONObject()
+        latestTurn.put("role", "user")
+        val latestParts = JSONArray()
+        val latestPart = JSONObject()
+        latestPart.put("text", contextualPrompt)
+        latestParts.put(latestPart)
+        latestTurn.put("parts", latestParts)
+        contentsArray.put(latestTurn)
+
+        val root = JSONObject()
+        root.put("contents", contentsArray)
+
+        // System instruction
+        val sysInstructionObj = JSONObject()
+        val sysParts = JSONArray()
+        val sysPart = JSONObject()
+        sysPart.put("text", systemInstruction)
+        sysParts.put(sysPart)
+        sysInstructionObj.put("parts", sysParts)
+        root.put("systemInstruction", sysInstructionObj)
+
+        val request = Request.Builder()
+            .url("$BASE_URL?key=$apiKey")
+            .post(root.toString().toRequestBody(mediaType))
+            .build()
+
+        return try {
+            val bodyString = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        Log.e(TAG, "Unsuccessful chat call: ${response.code}")
+                        null
+                    } else {
+                        response.body?.string()
+                    }
+                }
+            }
+            if (bodyString == null) {
+                return "Jyotish Guru is momentarily busy. Please try again."
+            }
+            val responseJson = JSONObject(bodyString)
+            parseGeminiText(responseJson) ?: "Guru dev is meditating. Please re-type your request."
+        } catch (e: Exception) {
+            "Network error connecting to Guru Dev. Please check internet connection."
+        }
+    }
+
+    private fun buildGeminiRequest(prompt: String): String {
+        val root = JSONObject()
+        val contentsArray = JSONArray()
+        val contentObj = JSONObject()
+        val partsArray = JSONArray()
+        val partObj = JSONObject()
+        partObj.put("text", prompt)
+        partsArray.put(partObj)
+        contentObj.put("parts", partsArray)
+        contentsArray.put(contentObj)
+        root.put("contents", contentsArray)
+
+        val generationConfig = JSONObject()
+        val responseFormat = JSONObject()
+        responseFormat.put("type", "OBJECT") // Force JSON response
+        generationConfig.put("responseMimeType", "application/json")
+        root.put("generationConfig", generationConfig)
+
+        return root.toString()
+    }
+
+    private fun parseGeminiText(responseJson: JSONObject): String? {
+        val candidates = responseJson.optJSONArray("candidates") ?: return null
+        if (candidates.length() == 0) return null
+        val candidate = candidates.getJSONObject(0)
+        val content = candidate.optJSONObject("content") ?: return null
+        val parts = content.optJSONArray("parts") ?: return null
+        if (parts.length() == 0) return null
+        return parts.getJSONObject(0).optString("text")
+    }
+
+    private fun parseKundliJson(rawText: String): KundliData? {
+        // Strip markdown backticks if returned
+        var cleanText = rawText.trim()
+        if (cleanText.startsWith("```json")) {
+            cleanText = cleanText.substring(7)
+        } else if (cleanText.startsWith("```")) {
+            cleanText = cleanText.substring(3)
+        }
+        if (cleanText.endsWith("```")) {
+            cleanText = cleanText.substring(0, cleanText.length - 3)
+        }
+        cleanText = cleanText.trim()
+
+        try {
+            val root = JSONObject(cleanText)
+            val name = root.optString("name", "Unknown")
+            val dob = root.optString("dob", "")
+            val tob = root.optString("tob", "")
+            val place = root.optString("place", "")
+            val gender = root.optString("gender", "")
+            val lagna = root.optString("lagna", "Aries")
+
+            // Planets
+            val planetsList = mutableListOf<PlanetPosition>()
+            val planetsArray = root.optJSONArray("planets")
+            if (planetsArray != null) {
+                for (i in 0 until planetsArray.length()) {
+                    val p = planetsArray.getJSONObject(i)
+                    planetsList.add(
+                        PlanetPosition(
+                            name = p.optString("name", "Unknown"),
+                            sign = p.optString("sign", "Aries"),
+                            degree = p.optDouble("degree", 0.0),
+                            house = p.optInt("house", 1)
+                        )
+                    )
+                }
+            }
+
+            // Charts
+            val chartsMap = mutableMapOf<String, AstrologicalChart>()
+            val chartsJson = root.optJSONObject("charts")
+            if (chartsJson != null) {
+                val chartKeys = listOf("D1", "D2", "D3", "D4", "D6", "D9", "D10", "D60")
+                for (key in chartKeys) {
+                    val chartJson = chartsJson.optJSONObject(key)
+                    if (chartJson != null) {
+                        // houseSigns
+                        val houseSignsMap = mutableMapOf<Int, Int>()
+                        val hSigns = chartJson.optJSONObject("houseSigns")
+                        if (hSigns != null) {
+                            for (h in 1..12) {
+                                hSigns.optString(h.toString()).toIntOrNull()?.let {
+                                    houseSignsMap[h] = it
+                                } ?: hSigns.optInt(h.toString(), h).let {
+                                    houseSignsMap[h] = it
+                                }
+                            }
+                        } else {
+                            // fallback
+                            for (h in 1..12) houseSignsMap[h] = h
+                        }
+
+                        // housePlacements
+                        val housePlacementsMap = mutableMapOf<Int, List<String>>()
+                        val hPlacements = chartJson.optJSONObject("housePlacements")
+                        if (hPlacements != null) {
+                            for (h in 1..12) {
+                                val list = mutableListOf<String>()
+                                val arr = hPlacements.optJSONArray(h.toString())
+                                if (arr != null) {
+                                    for (j in 0 until arr.length()) {
+                                        list.add(arr.getString(j))
+                                    }
+                                }
+                                housePlacementsMap[h] = list
+                            }
+                        } else {
+                            for (h in 1..12) housePlacementsMap[h] = emptyList()
+                        }
+
+                        chartsMap[key] = AstrologicalChart(
+                            housePlacements = housePlacementsMap,
+                            houseSigns = houseSignsMap
+                        )
+                    }
+                }
+            }
+
+            // Raj Yogas
+            val yogas = mutableListOf<RajYogaInfo>()
+            val yogasArr = root.optJSONArray("rajYogas")
+            if (yogasArr != null) {
+                for (i in 0 until yogasArr.length()) {
+                    val y = yogasArr.getJSONObject(i)
+                    yogas.add(
+                        RajYogaInfo(
+                            name = y.optString("name", ""),
+                            description = y.optString("description", ""),
+                            isApplicable = y.optBoolean("isApplicable", true)
+                        )
+                    )
+                }
+            }
+
+            // Dasha
+            val dashaJson = root.optJSONObject("dasha")
+            val currentMaha = dashaJson?.optJSONObject("currentMahaDasha")
+            val currentMahaObj = MahaDasha(
+                planet = currentMaha?.optString("planet", "Unknown") ?: "Unknown",
+                startDate = currentMaha?.optString("startDate", "") ?: "",
+                endDate = currentMaha?.optString("endDate", "") ?: ""
+            )
+            val currentAntar = dashaJson?.optJSONObject("currentAntarDasha")
+            val currentAntarObj = AntarDasha(
+                planet = currentAntar?.optString("planet", "Unknown") ?: "Unknown",
+                startDate = currentAntar?.optString("startDate", "") ?: "",
+                endDate = currentAntar?.optString("endDate", "") ?: ""
+            )
+            val upcomingDashas = mutableListOf<MahaDasha>()
+            val upcomingArr = dashaJson?.optJSONArray("upcomingDashas")
+            if (upcomingArr != null) {
+                for (i in 0 until upcomingArr.length()) {
+                    val ud = upcomingArr.getJSONObject(i)
+                    upcomingDashas.add(
+                        MahaDasha(
+                            planet = ud.optString("planet", ""),
+                            startDate = ud.optString("startDate", ""),
+                            endDate = ud.optString("endDate", "")
+                        )
+                    )
+                }
+            }
+
+            val dashaInfo = DashaInfo(
+                currentMahaDasha = currentMahaObj,
+                currentAntarDasha = currentAntarObj,
+                upcomingDashas = upcomingDashas
+            )
+
+            // Auspicious Directions
+            val dirMap = mutableMapOf<String, String>()
+            val dirJson = root.optJSONObject("auspiciousDirections")
+            if (dirJson != null) {
+                val keys = dirJson.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    dirMap[k] = dirJson.getString(k)
+                }
+            }
+
+            // General Predictions
+            val predMap = mutableMapOf<String, String>()
+            val predJson = root.optJSONObject("generalPredictions")
+            if (predJson != null) {
+                val keys = predJson.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    predMap[k] = predJson.getString(k)
+                }
+            }
+
+            val warnings = root.optString(
+                "limitationsWarning",
+                "Authentic Vedic Astrology is a science of trends, and cannot predict specific lotteries, spouse exact descriptions, or death dates."
+            )
+
+            return KundliData(
+                name = name,
+                dob = dob,
+                tob = tob,
+                place = place,
+                gender = gender,
+                lagna = lagna,
+                planets = planetsList,
+                charts = chartsMap,
+                rajYogas = yogas,
+                dasha = dashaInfo,
+                auspiciousDirections = dirMap,
+                generalPredictions = predMap,
+                limitationsWarning = warnings
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing API JSON string direct", e)
+            return null
+        }
+    }
+}
