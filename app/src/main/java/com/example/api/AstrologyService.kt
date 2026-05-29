@@ -54,6 +54,55 @@ object AstrologyService {
         return ""
     }
 
+    private suspend fun executeGeminiRequest(
+        apiKey: String,
+        requestBodyJson: String
+    ): String {
+        val models = listOf("gemini-1.5-flash", "gemini-2.5-flash", "gemini-1.5-pro", "gemini-3.5-flash")
+        var lastException: Exception? = null
+        
+        for (model in models) {
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+            val request = Request.Builder()
+                .url(url)
+                .post(requestBodyJson.toRequestBody(mediaType))
+                .build()
+                
+            for (attempt in 1..2) {
+                try {
+                    val bodyString = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        client.newCall(request).execute().use { response ->
+                            val responseBody = response.body?.string()
+                            if (!response.isSuccessful) {
+                                val parsedError = try {
+                                    val errJson = JSONObject(responseBody ?: "")
+                                    errJson.optJSONObject("error")?.optString("message")
+                                } catch (e: Exception) {
+                                    null
+                                }
+                                val detail = parsedError ?: "HTTP ${response.code}: ${response.message}"
+                                throw Exception("Model '$model' failed: $detail")
+                            } else {
+                                responseBody
+                            }
+                        }
+                    } ?: throw Exception("Empty response from model '$model'")
+                    
+                    Log.d(TAG, "Successfully query completed using model: $model")
+                    return bodyString
+                } catch (e: Exception) {
+                    val msg = e.message ?: "Unknown error"
+                    Log.w(TAG, "Attempt $attempt with model '$model' failed: $msg")
+                    lastException = e
+                    if (attempt < 2 && !msg.contains("400") && !msg.contains("403")) {
+                        kotlinx.coroutines.delay(1000L * attempt)
+                    }
+                }
+            }
+        }
+        throw lastException ?: Exception("All celestial calculation engines were temporarily busy. Please retry in a few moments.")
+    }
+
     suspend fun generateKundli(
         name: String,
         dob: String, // e.g. "2000-01-01"
@@ -169,30 +218,9 @@ object AstrologyService {
         """.trimIndent()
 
         val jsonRequest = buildGeminiRequest(prompt)
-        val request = Request.Builder()
-            .url("$BASE_URL?key=$apiKey")
-            .post(jsonRequest.toRequestBody(mediaType))
-            .build()
 
         try {
-            val bodyString = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                client.newCall(request).execute().use { response ->
-                    val responseBody = response.body?.string()
-                    if (!response.isSuccessful) {
-                        val parsedError = try {
-                            val errJson = JSONObject(responseBody ?: "")
-                            errJson.optJSONObject("error")?.optString("message")
-                        } catch (e: Exception) {
-                            null
-                        }
-                        val detail = parsedError ?: "HTTP ${response.code}: ${response.message}"
-                        throw Exception(detail)
-                    } else {
-                        responseBody
-                    }
-                }
-            } ?: throw Exception("Received empty response from celestial calculation engine.")
-
+            val bodyString = executeGeminiRequest(apiKey, jsonRequest)
             val responseJson = JSONObject(bodyString)
             val textContent = parseGeminiText(responseJson) ?: throw Exception("Lagna/Dasha lines block returned null from calculation.")
             return parseKundliJson(textContent) ?: throw Exception("Configuration parsing failed during numerical analysis.")
@@ -301,32 +329,8 @@ object AstrologyService {
         sysInstructionObj.put("parts", sysParts)
         root.put("systemInstruction", sysInstructionObj)
 
-        val request = Request.Builder()
-            .url("$BASE_URL?key=$apiKey")
-            .post(root.toString().toRequestBody(mediaType))
-            .build()
-
         return try {
-            val bodyString = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                client.newCall(request).execute().use { response ->
-                    val responseBody = response.body?.string()
-                    if (!response.isSuccessful) {
-                        val parsedError = try {
-                            val errJson = JSONObject(responseBody ?: "")
-                            errJson.optJSONObject("error")?.optString("message")
-                        } catch (e: Exception) {
-                            null
-                        }
-                        val detail = parsedError ?: "HTTP ${response.code}: ${response.message}"
-                        throw Exception(detail)
-                    } else {
-                        responseBody
-                    }
-                }
-            }
-            if (bodyString == null) {
-                return "Jyotish Guru is momentarily busy (empty celestial connection)."
-            }
+            val bodyString = executeGeminiRequest(apiKey, root.toString())
             val responseJson = JSONObject(bodyString)
             parseGeminiText(responseJson) ?: "Guru dev is meditating. Please check credentials or retry."
         } catch (e: Exception) {
