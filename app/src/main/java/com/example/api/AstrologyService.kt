@@ -42,8 +42,7 @@ object AstrologyService {
     ): KundliData? {
         val apiKey = BuildConfig.GEMINI_API_KEY
         if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
-            Log.e(TAG, "API Key is empty or placeholder!")
-            return null
+            throw Exception("API key is not configured. Please open the Secrets sidebar panel (key icon on the right side of AI Studio), add 'GEMINI_API_KEY' with your valid Gemini API Key, then rebuild.")
         }
 
         val prompt = """
@@ -147,21 +146,28 @@ object AstrologyService {
         try {
             val bodyString = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 client.newCall(request).execute().use { response ->
+                    val responseBody = response.body?.string()
                     if (!response.isSuccessful) {
-                        Log.e(TAG, "Unsuccessful call: ${response.code}")
-                        null
+                        val parsedError = try {
+                            val errJson = JSONObject(responseBody ?: "")
+                            errJson.optJSONObject("error")?.optString("message")
+                        } catch (e: Exception) {
+                            null
+                        }
+                        val detail = parsedError ?: "HTTP ${response.code}: ${response.message}"
+                        throw Exception(detail)
                     } else {
-                        response.body?.string()
+                        responseBody
                     }
                 }
-            } ?: return null
+            } ?: throw Exception("Received empty response from celestial calculation engine.")
 
             val responseJson = JSONObject(bodyString)
-            val textContent = parseGeminiText(responseJson) ?: return null
-            return parseKundliJson(textContent)
+            val textContent = parseGeminiText(responseJson) ?: throw Exception("Lagna/Dasha lines block returned null from calculation.")
+            return parseKundliJson(textContent) ?: throw Exception("Configuration parsing failed during numerical analysis.")
         } catch (e: Exception) {
             Log.e(TAG, "Error generating Kundli", e)
-            return null
+            throw e
         }
     }
 
@@ -173,7 +179,7 @@ object AstrologyService {
     ): String {
         val apiKey = BuildConfig.GEMINI_API_KEY
         if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
-            return "Error: Gemini API Key is missing. Please set it in AI Studio Secrets."
+            return "Vedic Astro Error: Gemini API Key is missing. Please set 'GEMINI_API_KEY' in AI Studio Secrets."
         }
 
         val kundliContext = if (kundli != null) {
@@ -258,21 +264,28 @@ object AstrologyService {
         return try {
             val bodyString = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 client.newCall(request).execute().use { response ->
+                    val responseBody = response.body?.string()
                     if (!response.isSuccessful) {
-                        Log.e(TAG, "Unsuccessful chat call: ${response.code}")
-                        null
+                        val parsedError = try {
+                            val errJson = JSONObject(responseBody ?: "")
+                            errJson.optJSONObject("error")?.optString("message")
+                        } catch (e: Exception) {
+                            null
+                        }
+                        val detail = parsedError ?: "HTTP ${response.code}: ${response.message}"
+                        throw Exception(detail)
                     } else {
-                        response.body?.string()
+                        responseBody
                     }
                 }
             }
             if (bodyString == null) {
-                return "Jyotish Guru is momentarily busy. Please try again."
+                return "Jyotish Guru is momentarily busy (empty celestial connection)."
             }
             val responseJson = JSONObject(bodyString)
-            parseGeminiText(responseJson) ?: "Guru dev is meditating. Please re-type your request."
+            parseGeminiText(responseJson) ?: "Guru dev is meditating. Please check credentials or retry."
         } catch (e: Exception) {
-            "Network error connecting to Guru Dev. Please check internet connection."
+            "Communication issue with Guru Dev: ${e.localizedMessage ?: e.message}"
         }
     }
 

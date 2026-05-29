@@ -58,6 +58,13 @@ android {
   testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
+// Create a .env file from environment variables if present during gradle build
+val envFile = project.rootProject.file(".env")
+val envApiKey = System.getenv("GEMINI_API_KEY")
+if (!envApiKey.isNullOrEmpty()) {
+  envFile.writeText("GEMINI_API_KEY=$envApiKey\n")
+}
+
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
 secrets {
