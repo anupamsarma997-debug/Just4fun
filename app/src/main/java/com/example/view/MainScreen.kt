@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.model.KundliData
 import com.example.viewmodel.AstrologyViewModel
 import com.example.util.Translations
@@ -263,6 +264,105 @@ fun ProfileTab(
                     }
                     IconButton(onClick = { viewModel.clearActiveProfile() }) {
                         Icon(imageVector = Icons.Default.Close, contentDescription = "Clear profile", tint = Color.Red)
+                    }
+                }
+            }
+        }
+
+        // Localized Caching (Saved Profiles list)
+        val savedProfiles by viewModel.savedProfilesMap.collectAsStateWithLifecycle()
+        if (savedProfiles.isNotEmpty()) {
+            val headerText = when(currentLanguage) {
+                AppLanguage.ENGLISH -> "Calculated Local Profiles"
+                AppLanguage.HINDI -> "परिकलित स्थानीय प्रोफाइल (फास्ट)"
+                AppLanguage.ASSAMESE -> "সংৰক্ষিত স্থানীয় প্ৰফাইলসমূহ"
+                AppLanguage.BENGALI -> "সংরক্ষিত স্থানীয় প্রোফাইলসমূহ"
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = headerText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFF9933),
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    savedProfiles.forEach { (profileKey, serializedJson) ->
+                        var cardName = ""
+                        var cardDob = ""
+                        var cardPlace = ""
+                        try {
+                            val jo = org.json.JSONObject(serializedJson)
+                            cardName = jo.optString("name", "Unknown")
+                            cardDob = jo.optString("dob", "")
+                            cardPlace = jo.optString("place", "")
+                        } catch (e: Exception) {
+                            cardName = profileKey.split("_").firstOrNull() ?: "Profile"
+                        }
+                        
+                        val isActive = (kundli != null && kundli.name.equals(cardName, ignoreCase = true) && kundli.dob == cardDob)
+                        
+                        ElevatedCard(
+                            onClick = { viewModel.selectSavedProfile(profileKey) },
+                            modifier = Modifier.width(180.dp),
+                            colors = CardDefaults.elevatedCardColors(
+                                containerColor = if (isActive) Color(0xFF141F1A) else Color(0xFF131522)
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = cardName,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = if (isActive) Color(0xFFFF9933) else Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { viewModel.deleteSavedProfile(profileKey) },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete profile",
+                                            tint = Color.Red.copy(alpha = 0.7f),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = cardDob,
+                                    fontSize = 11.sp,
+                                    color = Color.LightGray
+                                )
+                                if (cardPlace.isNotEmpty()) {
+                                    Text(
+                                        text = cardPlace,
+                                        fontSize = 10.sp,
+                                        color = Color.Gray,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -506,6 +606,164 @@ fun ProfileTab(
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // API Key Security/Privacy Settings Card
+        var keyInput by remember { mutableStateOf(viewModel.userGeminiApiKey) }
+        var isEditingKey by remember { mutableStateOf(false) }
+
+        val privacyTitle = when(currentLanguage) {
+            AppLanguage.ENGLISH -> "Astral Privacy Settings (API Key)"
+            AppLanguage.HINDI -> "गोपनीयता सेटिंग्स (निजी API कुंजी)"
+            AppLanguage.ASSAMESE -> "গোপনীয়তা ছেটিংছ (নিজস্ব API Key)"
+            AppLanguage.BENGALI -> "গোপনীয়তা সেটিংস (নিজস্ব API Key)"
+        }
+        val privacyDesc = when(currentLanguage) {
+            AppLanguage.ENGLISH -> "Optionally enter your own Google Gemini API Key. Your data remains fully secure on your device, bypassing outer APIs."
+            AppLanguage.HINDI -> "आप अपने Google AI Studio से अपनी खुद की फ्री Gemini API Key लेकर ऐप में डाल सकते हैं। इससे आपका सारा डेटा और API कोटा आपके हाथ में रहेगा!"
+            AppLanguage.ASSAMESE -> "আপোনাৰ বৈকল্পিক Google Gemini API Key ইয়াত লিখিব পাৰে। ইয়াৰ দ্বাৰা আপোনাৰ ডেটা কেৱল আপোনাৰ চকুৰ আগতেই সুৰক্ষিত থাকিব।"
+            AppLanguage.BENGALI -> "আপনার বৈকল্পিক Google Gemini API Key এখানে লিখতে পারেন। এর দ্বারা আপনার ব্যক্তিগত তথ্য সম্পূর্ণ নিরাপদ থাকবে।"
+        }
+        val privacyLabel = when(currentLanguage) {
+            AppLanguage.ENGLISH -> "Enter Custom API Key (AIza...)"
+            AppLanguage.HINDI -> "Gemini API कुंजी (AIza...)"
+            AppLanguage.ASSAMESE -> "Gemini API Key লিখক (AIza...)"
+            AppLanguage.BENGALI -> "Gemini API Key লিখুন (AIza...)"
+        }
+        val privacySaveBtn = when(currentLanguage) {
+            AppLanguage.ENGLISH -> "Save & Activate Key"
+            AppLanguage.HINDI -> "कुंजी सहेजें और सक्रिय करें"
+            AppLanguage.ASSAMESE -> "সংৰক্ষণ আৰু সক্ৰিয় কৰক"
+            AppLanguage.BENGALI -> "সংরক্ষণ ও সক্রিয় করুন"
+        }
+        val keyActiveStatus = when(currentLanguage) {
+            AppLanguage.ENGLISH -> "Status: Custom API Key Active ✔"
+            AppLanguage.HINDI -> "स्थिति: आपकी स्वयं की API कुंजी सक्रिय है ✔"
+            AppLanguage.ASSAMESE -> "স্থিতি: আপোনাৰ নিজা API Key সক্ৰিয় হৈ আছে ✔"
+            AppLanguage.BENGALI -> "স্থিতি: আপনার নিজস্ব API Key সক্রিয় রয়েছে ✔"
+        }
+        val keyDefaultStatus = when(currentLanguage) {
+            AppLanguage.ENGLISH -> "Status: Using Default Astronomy Node"
+            AppLanguage.HINDI -> "स्थिति: डिफ़ॉल्ट खगोलीय गणना नोड सक्रिय"
+            AppLanguage.ASSAMESE -> "স্থিতি: অবিকল্পিত খগোলীয় চাৰ্ভাৰ সক্ৰিয়"
+            AppLanguage.BENGALI -> "স্থিতি: ডিফল্ট খগোলীয় সার্ভার সক্রিয়"
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF131522)),
+            shape = RoundedCornerShape(20.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = privacyTitle,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFF9933)
+                    )
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = "Security Info",
+                        tint = if (viewModel.userGeminiApiKey.isNotBlank()) Color.Green else Color.Gray,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Text(
+                    text = privacyDesc,
+                    fontSize = 11.sp,
+                    color = Color.LightGray,
+                    lineHeight = 16.sp
+                )
+
+                if (isEditingKey) {
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        label = { Text(privacyLabel, fontSize = 11.sp) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Color(0xFFFF9933),
+                            unfocusedBorderColor = Color.DarkGray
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = {
+                            keyInput = viewModel.userGeminiApiKey
+                            isEditingKey = false
+                        }) {
+                            Text("Cancel", color = Color.Gray, fontSize = 12.sp)
+                        }
+                        
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Button(
+                            onClick = {
+                                viewModel.saveUserApiKey(keyInput)
+                                isEditingKey = false
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF9933)),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(privacySaveBtn, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (viewModel.userGeminiApiKey.isNotBlank()) keyActiveStatus else keyDefaultStatus,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (viewModel.userGeminiApiKey.isNotBlank()) Color.Green else Color.Gray
+                        )
+                        
+                        Button(
+                            onClick = {
+                                keyInput = viewModel.userGeminiApiKey
+                                isEditingKey = true
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (viewModel.userGeminiApiKey.isNotBlank()) Color.DarkGray else Color(0xFFFF9933)
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (viewModel.userGeminiApiKey.isNotBlank()) "Change" else "Configure Key",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

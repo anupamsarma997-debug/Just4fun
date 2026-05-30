@@ -33,6 +33,11 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
     private val _currentLanguage = MutableStateFlow(AppLanguage.ENGLISH)
     val currentLanguage: StateFlow<AppLanguage> = _currentLanguage
 
+    // Custom API Key & Saved Profiles Caching States
+    var userGeminiApiKey by mutableStateOf("")
+    private val _savedProfilesMap = MutableStateFlow<Map<String, String>>(emptyMap())
+    val savedProfilesMap: StateFlow<Map<String, String>> = _savedProfilesMap
+
     // Form inputs
     var inputName by mutableStateOf("")
     var inputDobDay by mutableStateOf("")
@@ -68,6 +73,8 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
         val langCode = prefs.getString("app_language_code", "en")
         _currentLanguage.value = AppLanguage.values().find { it.code == langCode } ?: AppLanguage.ENGLISH
 
+        userGeminiApiKey = prefs.getString("user_gemini_api_key", "") ?: ""
+        loadSavedProfiles()
         loadCachedKundli()
 
         // Init TTS
@@ -186,6 +193,16 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
         val dob = "$year-$month-$day"
         val tob = "$hour:$min $amPm"
 
+        // Build unique caching key representing coordinates & language
+        val keyOfProfile = "${name.lowercase().trim()}_${dob}_${tob.trim().replace("\\s+".toRegex(), "")}_${place.lowercase().trim()}_${gender.lowercase()}_${_currentLanguage.value.promptName.lowercase()}"
+        
+        if (_savedProfilesMap.value.containsKey(keyOfProfile)) {
+            Log.d(TAG, "Instant load via local cache hit: $keyOfProfile")
+            selectSavedProfile(keyOfProfile)
+            _errorMessage.value = null
+            return
+        }
+
         _errorMessage.value = null
         _isGenerating.value = true
 
@@ -197,11 +214,12 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
                     tob = tob,
                     place = place,
                     gender = gender,
-                    language = _currentLanguage.value.promptName
+                    language = _currentLanguage.value.promptName,
+                    customApiKey = userGeminiApiKey.takeIf { it.isNotBlank() }
                 )
                 if (data != null) {
                     _kundliData.value = data
-                    cacheKundli(data)
+                    cacheKundli(data, keyOfProfile)
                     // Reset chat history upon loading a new Kundli
                     _chatHistory.value = emptyList()
                 } else {
@@ -232,7 +250,8 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
                     kundli = _kundliData.value,
                     chatHistory = currentHistory.dropLast(1), // Send previous turns to Gemini
                     latestMessage = text,
-                    language = _currentLanguage.value.promptName
+                    language = _currentLanguage.value.promptName,
+                    customApiKey = userGeminiApiKey.takeIf { it.isNotBlank() }
                 )
                 val updatedHistory = _chatHistory.value.toMutableList()
                 updatedHistory.add(Pair(response, false)) // Add Guru response
@@ -262,12 +281,112 @@ class AstrologyViewModel(application: Application) : AndroidViewModel(applicatio
         prefs.edit().remove("cached_kundli_json").apply()
     }
 
-    private fun cacheKundli(data: KundliData) {
+    fun saveUserApiKey(key: String) {
+        userGeminiApiKey = key.trim()
+        prefs.edit().putString("user_gemini_api_key", userGeminiApiKey).apply()
+    }
+
+    private fun loadSavedProfiles() {
+        val mapStr = prefs.getString("all_saved_profiles_map", null)
+        val resMap = mutableMapOf<String, String>()
+        if (mapStr != null) {
+            try {
+                val jo = JSONObject(mapStr)
+                val keys = jo.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    resMap[k] = jo.getString(k)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed loading saved profiles map", e)
+            }
+        }
+        _savedProfilesMap.value = resMap
+    }
+
+    fun selectSavedProfile(key: String) {
+        val serialized = _savedProfilesMap.value[key] ?: return
+        try {
+            val data = deserializeKundli(serialized)
+            if (data != null) {
+                _kundliData.value = data
+                _chatHistory.value = emptyList()
+                prefs.edit().putString("cached_kundli_json", serialized).apply()
+                // Update form fields for seamless experience
+                inputName = data.name
+                inputPlace = data.place
+                inputGender = data.gender
+                _errorMessage.value = null
+                
+                val dobParts = data.dob.split("-")
+                if (dobParts.size == 3) {
+                    inputDobYear = dobParts[0]
+                    inputDobMonth = dobParts[1]
+                    inputDobDay = dobParts[2]
+                }
+                
+                val tobStr = data.tob
+                val spaceIdx = tobStr.indexOf(" ")
+                if (spaceIdx != -1) {
+                    inputTobAmPm = tobStr.substring(spaceIdx + 1).trim()
+                    val timeSub = tobStr.substring(0, spaceIdx).trim()
+                    val colonIdx = timeSub.indexOf(":")
+                    if (colonIdx != -1) {
+                        inputTobHour = timeSub.substring(0, colonIdx).trim()
+                        inputTobMin = timeSub.substring(colonIdx + 1).trim()
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error selecting saved profile", e)
+        }
+    }
+
+    fun deleteSavedProfile(key: String) {
+        val currentMap = _savedProfilesMap.value.toMutableMap()
+        if (currentMap.containsKey(key)) {
+            currentMap.remove(key)
+            _savedProfilesMap.value = currentMap
+            try {
+                val jo = JSONObject()
+                for ((k, v) in currentMap) {
+                    jo.put(k, v)
+                }
+                prefs.edit().putString("all_saved_profiles_map", jo.toString()).apply()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error saving profiles map after delete", e)
+            }
+            
+            // If deleted profile was the active loaded profile, clear active
+            val activeData = _kundliData.value
+            if (activeData != null) {
+                val activeDob = activeData.dob
+                val activeTob = activeData.tob
+                val activeKey = "${activeData.name.lowercase().trim()}_${activeDob}_${activeTob.trim().replace("\\s+".toRegex(), "")}_${activeData.place.lowercase().trim()}_${activeData.gender.lowercase()}_${_currentLanguage.value.promptName.lowercase()}"
+                if (activeKey == key) {
+                    clearActiveProfile()
+                }
+            }
+        }
+    }
+
+    private fun cacheKundli(data: KundliData, keyOfProfile: String) {
         viewModelScope.launch {
             try {
-                // We'll write data into JSON-serialize mapping representing the Kundli
                 val serialized = serializeKundli(data)
+                // Write active profile
                 prefs.edit().putString("cached_kundli_json", serialized).apply()
+                
+                // Add to multi-profile cache map
+                val currentMap = _savedProfilesMap.value.toMutableMap()
+                currentMap[keyOfProfile] = serialized
+                _savedProfilesMap.value = currentMap
+                
+                val jo = JSONObject()
+                for ((k, v) in currentMap) {
+                    jo.put(k, v)
+                }
+                prefs.edit().putString("all_saved_profiles_map", jo.toString()).apply()
             } catch (e: Exception) {
                 Log.e(TAG, "Failed serialization caching", e)
             }

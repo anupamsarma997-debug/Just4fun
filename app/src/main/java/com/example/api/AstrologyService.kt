@@ -42,7 +42,10 @@ object AstrologyService {
 
     private val mediaType = "application/json; charset=utf-8".toMediaType()
 
-    private fun getActiveApiKey(): String {
+    private fun getActiveApiKey(customApiKey: String? = null): String {
+        if (!customApiKey.isNullOrBlank()) {
+            return customApiKey.trim()
+        }
         val key1 = BuildConfig.GEMINI_API_KEY
         if (key1.isNotEmpty() && key1 != "MY_GEMINI_API_KEY" && key1 != "MY_GEMINI_API_KEY_PLACEHOLDER") {
             return key1
@@ -109,9 +112,10 @@ object AstrologyService {
         tob: String, // e.g. "12:30 PM"
         place: String,
         gender: String,
-        language: String = "English"
+        language: String = "English",
+        customApiKey: String? = null
     ): KundliData? {
-        val apiKey = getActiveApiKey()
+        val apiKey = getActiveApiKey(customApiKey)
         if (apiKey.isEmpty()) {
             throw Exception("API key is not configured. Please open the Secrets sidebar panel (key icon on the right side of AI Studio), add 'GEMINI_API_KEY' or 'MY_GEMINI_API_KEY' with your valid Gemini API Key, then rebuild.")
         }
@@ -234,9 +238,10 @@ object AstrologyService {
         kundli: KundliData?,
         chatHistory: List<Pair<String, Boolean>>, // userPrompt to isUser
         latestMessage: String,
-        language: String = "English"
+        language: String = "English",
+        customApiKey: String? = null
     ): String {
-        val apiKey = getActiveApiKey()
+        val apiKey = getActiveApiKey(customApiKey)
         if (apiKey.isEmpty()) {
             return "Vedic Astro Error: Gemini API Key is missing. Please set 'GEMINI_API_KEY' or 'MY_GEMINI_API_KEY' in AI Studio Secrets."
         }
